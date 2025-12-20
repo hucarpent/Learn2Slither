@@ -1,7 +1,6 @@
 import pygame
 import pygame.freetype
 import sys
-import os
 
 pygame.freetype.init()
 
@@ -17,7 +16,6 @@ LIGHT_BLUE = (100, 150, 255)
 
 FONT_SMALL = pygame.freetype.SysFont('arial', 18)
 FONT_MEDIUM = pygame.freetype.SysFont('arial', 24)
-FONT_LARGE = pygame.freetype.SysFont('arial', 36)
 
 BOTTOM_BAR_HEIGHT = 80
 SCROLL_BAR_VERTICAL_PADDING = 4
@@ -27,6 +25,48 @@ SEPARATOR_HEIGHT = 31
 CONTENT_PADDING = 20
 MIN_WINDOW_WIDTH = 1100
 MIN_WINDOW_HEIGHT = 600
+
+ELEMENT_HEIGHT = 30
+BASE_INPUT_WIDTH = 200
+ELEMENT_PADDING = 12
+DROPDOWN_ARROW_SIZE = 4
+DROPDOWN_ARROW_SPACING = 10
+
+
+def calculate_button_width(text, font=FONT_SMALL):
+    _, text_rect = render_text_smooth(font, text, WHITE)
+    return text_rect.width + (ELEMENT_PADDING * 2)
+
+
+def calculate_dropdown_width(options, font=FONT_SMALL, get_display_name_func=None):
+    max_width = 0
+    for option in options:
+        display_text = get_display_name_func(option) if get_display_name_func else str(option)
+        _, text_rect = render_text_smooth(font, display_text, WHITE)
+        max_width = max(max_width, text_rect.width)
+
+    arrow_space = DROPDOWN_ARROW_SPACING + (DROPDOWN_ARROW_SIZE * 2)
+    return max_width + arrow_space + (ELEMENT_PADDING * 2)
+
+
+def calculate_input_width():
+    return BASE_INPUT_WIDTH + (ELEMENT_PADDING * 2)
+
+
+def create_button_rect(x, y, text, font=FONT_SMALL):
+    width = calculate_button_width(text, font)
+    return pygame.Rect(x, y, width, ELEMENT_HEIGHT)
+
+
+def create_input_rect(x, y):
+    width = calculate_input_width()
+    return pygame.Rect(x, y, width, ELEMENT_HEIGHT)
+
+
+def calculate_input_text_y(field_rect, text_rect):
+    standard_text_height = 13
+    val_y = int(field_rect.top + (field_rect.height - standard_text_height) // 2)
+    return val_y
 
 
 def render_text_smooth(font, text, color):
@@ -84,7 +124,7 @@ def draw_dropdown_button(screen, rect, font, text, text_color, bg_color, hover_c
 
     button_center_y = rect.centery
     val_y = int(button_center_y - text_rect.height / 2)
-    text_rect.x = rect.x + 10
+    text_rect.x = rect.x + ELEMENT_PADDING
     text_rect.y = val_y
     screen.blit(text_surf, text_rect)
 
@@ -92,7 +132,9 @@ def draw_dropdown_button(screen, rect, font, text, text_color, bg_color, hover_c
 
 
 def draw_dropdown_option(screen, rect, font, text, text_color, bg_color, hover_color, is_hovered,
-                         is_last=False, padding=10):
+                         is_last=False, padding=None):
+    if padding is None:
+        padding = ELEMENT_PADDING
 
     option_color = hover_color if is_hovered else bg_color
     corner_kwargs = {
@@ -127,7 +169,7 @@ def draw_rounded_rect(screen, rect, color, radius=None, top_radius=None, bottom_
 def _get_display_flags():
 
     if sys.platform.startswith('linux'):
-        return pygame.HWSURFACE | pygame.DOUBLEBUF
+        return pygame.HWSURFACE | pygame.DOUBLEBUF | pygame.RESIZABLE
     else:
         return pygame.RESIZABLE
 
@@ -359,82 +401,6 @@ def calculate_max_scroll(content_height, window_height):
     return max(0, content_height - available_height)
 
 
-NATIVE_DIALOG_AVAILABLE = False
-TKINTER_AVAILABLE = False
-
-try:
-    if sys.platform == "darwin":
-        from AppKit import NSSavePanel, NSOpenPanel, NSURL, NSApplication
-        NATIVE_DIALOG_AVAILABLE = True
-except ImportError:
-    pass
-
-try:
-    from tkinter import filedialog
-    import tkinter as tk
-    TKINTER_AVAILABLE = True
-except ImportError:
-    pass
-
-
-def ask_open_filename(title="Select File", filetypes=None, initialdir=None):
-
-    file_path = None
-
-    if NATIVE_DIALOG_AVAILABLE and sys.platform == "darwin":
-        try:
-            panel = NSOpenPanel.openPanel()
-            panel.setTitle_(title)
-
-            if filetypes:
-
-                extensions = []
-                for _, pattern in filetypes:
-                    if pattern.startswith("*."):
-                        extensions.append(pattern[1:])
-                if extensions:
-                    panel.setAllowedFileTypes_(extensions)
-
-            panel.setCanChooseFiles_(True)
-            panel.setCanChooseDirectories_(False)
-            panel.setAllowsMultipleSelection_(False)
-
-            if initialdir and os.path.exists(initialdir):
-                url = NSURL.fileURLWithPath_(initialdir)
-                panel.setDirectoryURL_(url)
-
-            app = NSApplication.sharedApplication()
-            app.activateIgnoringOtherApps_(True)
-
-            result = panel.runModal()
-            if result == 1:
-                file_path = panel.URL().path()
-
-        except Exception as e:
-            print(f"Native dialog error: {e}")
-
-            if sys.platform == "darwin":
-                return None
-
-    if not file_path and TKINTER_AVAILABLE and sys.platform != "darwin":
-        try:
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes('-topmost', True)
-
-            file_path = filedialog.askopenfilename(
-                title=title,
-                filetypes=filetypes if filetypes else [("All Files", "*.*")],
-                initialdir=initialdir if initialdir and os.path.exists(initialdir) else os.getcwd()
-            )
-
-            root.destroy()
-        except Exception as e:
-            print(f"Tkinter error: {e}")
-
-    return file_path if file_path else None
-
-
 class Dropdown:
 
     def __init__(self, id, x, y, width, height, options, current_value, display_names=None):
@@ -537,12 +503,14 @@ def render_dropdown_button(screen, dropdown, is_active, font=FONT_SMALL,
 
     draw_dropdown_button(screen, rect, font, display_text, text_color,
                          bg_color, hover_color, hover, is_active,
-                         rect.right - 16, rect.centery, arrow_size)
+                         rect.right - ELEMENT_PADDING - DROPDOWN_ARROW_SIZE, rect.centery, arrow_size)
 
 
 def render_dropdown_options(screen, dropdown, option_height=25, font=FONT_SMALL,
                             text_color=WHITE, bg_color=GRAY, hover_color=LIGHT_GRAY,
-                            padding=10):
+                            padding=None):
+    if padding is None:
+        padding = ELEMENT_PADDING
 
     visible_options = dropdown.get_visible_options()
 
@@ -555,72 +523,3 @@ def render_dropdown_options(screen, dropdown, option_height=25, font=FONT_SMALL,
 
             draw_dropdown_option(screen, option_rect, font, display_text, text_color,
                                  bg_color, hover_color, is_hovered, is_last, padding)
-
-
-def ask_save_filename(title="Save File", filetypes=None, initialdir=None, initialfile=None):
-
-    file_path = None
-
-    if NATIVE_DIALOG_AVAILABLE and sys.platform == "darwin":
-        try:
-            panel = NSSavePanel.savePanel()
-            panel.setTitle_(title)
-
-            if filetypes:
-
-                extensions = []
-                for _, pattern in filetypes:
-                    if pattern.startswith("*."):
-                        extensions.append(pattern[1:])
-                if extensions:
-                    panel.setAllowedFileTypes_(extensions)
-
-            if initialfile:
-                panel.setNameFieldStringValue_(initialfile)
-
-            if initialdir and os.path.exists(initialdir):
-                url = NSURL.fileURLWithPath_(initialdir)
-                panel.setDirectoryURL_(url)
-
-            app = NSApplication.sharedApplication()
-            app.activateIgnoringOtherApps_(True)
-
-            result = panel.runModal()
-            if result == 1:
-                file_path = panel.URL().path()
-
-        except Exception as e:
-            print(f"Native dialog error: {e}")
-
-            if sys.platform == "darwin":
-                return None
-
-    if not file_path and TKINTER_AVAILABLE and sys.platform != "darwin":
-        try:
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes('-topmost', True)
-
-            defaultext = (
-                filetypes[0][1][1:]
-                if filetypes and filetypes[0][1].startswith("*.")
-                else ""
-            )
-            init_dir = (
-                initialdir
-                if initialdir and os.path.exists(initialdir)
-                else os.getcwd()
-            )
-            file_path = filedialog.asksaveasfilename(
-                title=title,
-                defaultextension=defaultext,
-                filetypes=filetypes if filetypes else [("All Files", "*.*")],
-                initialdir=init_dir,
-                initialfile=initialfile
-            )
-
-            root.destroy()
-        except Exception as e:
-            print(f"Tkinter error: {e}")
-
-    return file_path if file_path else None

@@ -95,7 +95,7 @@ class Game:
         self.metrics_x = 20
 
         self.metrics_y = 40
-        self.button_height = ui.BUTTON_HEIGHT
+        self.button_height = ui.ELEMENT_HEIGHT
         self.dropdown_option_height = 25
 
         self.next_button_rect = None
@@ -109,10 +109,6 @@ class Game:
     def _handle_stop_event(self):
         self.game_running = False
 
-    def _apply_window_resize(self, new_w, new_h):
-
-        ui.apply_window_resize(self, new_w, new_h)
-
     def _process_events(self):
 
         events = pygame.event.get()
@@ -121,7 +117,7 @@ class Game:
                 self._handle_stop_event()
                 return False
             elif event.type == pygame.VIDEORESIZE:
-                self._apply_window_resize(event.w, event.h)
+                ui.apply_window_resize(self, event.w, event.h)
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     self._handle_stop_event()
@@ -655,14 +651,11 @@ class Game:
         dropdown = self.dropdowns[dropdown_id]
 
         if dropdown.width == 0:
-            max_text_width = 0
-            for opt in dropdown.options.values() if isinstance(dropdown.options, dict) else dropdown.options:
-                display_text = dropdown.get_display_text(opt)
-                _, rect = ui.FONT_SMALL.render(display_text, ui.WHITE)
-                max_text_width = max(max_text_width, rect.width)
-            dropdown.width = max_text_width + 2 * horizontal_padding + arrow_zone
+            options = list(dropdown.options.values() if isinstance(dropdown.options, dict) else dropdown.options)
+            dropdown.width = ui.calculate_dropdown_width(
+                options, ui.FONT_SMALL, lambda opt: dropdown.get_display_text(opt))
 
-        dropdown.height = self.button_height
+        dropdown.height = ui.ELEMENT_HEIGHT
         dropdown.y = self.dropdown_y
         dropdown.x = current_x - dropdown.width
         label_rect.x = dropdown.x - label_rect.width - label_gap
@@ -682,18 +675,20 @@ class Game:
 
         element_spacing = 20
         right_padding = 15
-        horizontal_padding = 10
+        horizontal_padding = ui.ELEMENT_PADDING
         arrow_zone = 16
         label_gap = 10
 
-        if self.game_running:
-            button_text = "Stop Test" if self.agent.mode == 'test' else "Stop Training"
-            _, stop_text_rect = ui.FONT_SMALL.render(button_text, ui.WHITE)
-            btn_width = stop_text_rect.width + 2 * horizontal_padding
+        stop_button_text = "Stop Test" if self.agent.mode == 'test' else "Stop Training"
+        stop_button_width = ui.calculate_button_width(stop_button_text, ui.FONT_SMALL)
+        next_step_button_text = "Next Step"
+        next_step_button_width = ui.calculate_button_width(next_step_button_text, ui.FONT_SMALL)
+        button_width = max(stop_button_width, next_step_button_width)
 
-            self.stop_button_x = self.window_width - btn_width - right_padding
-            self.stop_button_rect = pygame.Rect(self.stop_button_x, self.stop_button_y, btn_width, self.button_height)
-            ui.draw_button_with_text(self.screen, self.stop_button_rect, ui.FONT_SMALL, button_text, ui.WHITE,
+        if self.game_running:
+            self.stop_button_x = self.window_width - button_width - right_padding
+            self.stop_button_rect = pygame.Rect(self.stop_button_x, self.stop_button_y, button_width, ui.ELEMENT_HEIGHT)
+            ui.draw_button_with_text(self.screen, self.stop_button_rect, ui.FONT_SMALL, stop_button_text, ui.WHITE,
                                      ui.GRAY, ui.LIGHT_GRAY, self.stop_button_hover)
 
             current_x = self.stop_button_x - element_spacing
@@ -701,12 +696,9 @@ class Game:
             current_x = self.window_width - right_padding
 
         if self.mode == "manual":
-            button_text, button_text_rect = ui.FONT_SMALL.render("Next Step", ui.WHITE)
-            btn_width = button_text_rect.width + 2 * horizontal_padding
-
-            self.next_button_x = current_x - btn_width
-            self.next_button_rect = pygame.Rect(self.next_button_x, self.next_button_y, btn_width, self.button_height)
-            ui.draw_button_with_text(self.screen, self.next_button_rect, ui.FONT_SMALL, "Next Step", ui.WHITE,
+            self.next_button_x = current_x - button_width
+            self.next_button_rect = pygame.Rect(self.next_button_x, self.stop_button_y, button_width, ui.ELEMENT_HEIGHT)
+            ui.draw_button_with_text(self.screen, self.next_button_rect, ui.FONT_SMALL, next_step_button_text, ui.WHITE,
                                      ui.GRAY, ui.LIGHT_GRAY, self.next_button_hover)
 
             current_x = self.next_button_x - element_spacing
@@ -722,6 +714,27 @@ class Game:
         self.dropdowns['mode'].current_value = self.mode
         self.dropdowns['speed'].current_value = self.current_speed
 
+        mode_dropdown = self.dropdowns['mode']
+        speed_dropdown = self.dropdowns['speed']
+
+        if mode_dropdown.width == 0:
+            options = list(mode_dropdown.options.values()
+                           if isinstance(mode_dropdown.options, dict)
+                           else mode_dropdown.options)
+            mode_dropdown.width = ui.calculate_dropdown_width(
+                options, ui.FONT_SMALL, lambda opt: mode_dropdown.get_display_text(opt))
+
+        if speed_dropdown.width == 0:
+            options = list(speed_dropdown.options.values()
+                           if isinstance(speed_dropdown.options, dict)
+                           else speed_dropdown.options)
+            speed_dropdown.width = ui.calculate_dropdown_width(
+                options, ui.FONT_SMALL, lambda opt: speed_dropdown.get_display_text(opt))
+
+        max_dropdown_width = max(mode_dropdown.width, speed_dropdown.width)
+        mode_dropdown.width = max_dropdown_width
+        speed_dropdown.width = max_dropdown_width
+
         if self.mode == "auto":
 
             current_x = self._render_dropdown_with_label("Speed:", "speed", current_x,
@@ -733,16 +746,7 @@ class Game:
         mode_label_rect.x = 0
         mode_label_rect.y = blit_y
 
-        mode_dropdown = self.dropdowns['mode']
-        if mode_dropdown.width == 0:
-            max_text_width = 0
-            for opt in mode_dropdown.options:
-                display = mode_dropdown.get_display_text(opt)
-                surf, rect = ui.FONT_SMALL.render(display, ui.WHITE)
-                max_text_width = max(max_text_width, rect.width)
-            mode_dropdown.width = max_text_width + 2 * horizontal_padding + arrow_zone
-
-        mode_dropdown.height = self.button_height
+        mode_dropdown.height = ui.ELEMENT_HEIGHT
         mode_dropdown.y = self.dropdown_y
 
         mode_total_width = mode_label_rect.width + 5 + mode_dropdown.width

@@ -1,5 +1,4 @@
 import pygame
-import os
 import time
 
 import ui
@@ -26,8 +25,6 @@ class Config:
 
         self.padding = ui.CONTENT_PADDING
         self.label_width = 230
-        self.field_width = 200
-        self.category_box_width = self.padding + self.label_width + self.field_width + self.padding
 
         self.last_window_size = (self.display_width, self.display_height)
 
@@ -266,6 +263,7 @@ class Config:
         self.scroll_bar_hover = False
         self.scroll_bar_drag_info = None
         self.active_input = None
+        pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
         self.input_text = ""
         self.input_cursor = 0
         self.open_dropdown = None
@@ -291,12 +289,28 @@ class Config:
             'activation': {act: act.capitalize() for act in Agent.VALID_ACTIVATIONS}
         }
 
+        self.max_dropdown_width = self._calculate_max_dropdown_width()
+        base_field_width = max(ui.calculate_input_width(), self.max_dropdown_width)
+        self.category_box_width = self.padding + self.label_width + base_field_width + self.padding
+
     def _get_option_display_name(self, param_name, option_value):
         if param_name in self.option_display_names:
             return self.option_display_names[param_name].get(
                 option_value, option_value.replace('_', ' ').title()
             )
         return option_value.replace('_', ' ').title()
+
+    def _calculate_max_dropdown_width(self):
+        max_width = 0
+        for category, params in self.config_params.items():
+            for param_name, param_data in params.items():
+                if param_data.get('type') == 'dropdown':
+                    options = param_data.get('options', [])
+                    dropdown_width = ui.calculate_dropdown_width(
+                        options, ui.FONT_SMALL,
+                        lambda opt: self._get_option_display_name(param_name, str(opt)))
+                    max_width = max(max_width, dropdown_width)
+        return max_width if max_width > 0 else ui.calculate_input_width()
 
     def _get_current_general_mode(self):
         return self.config_params['general']['mode']['value']
@@ -486,7 +500,7 @@ class Config:
                 if event.type == pygame.QUIT:
                     self.running = False
                 elif event.type == pygame.VIDEORESIZE:
-                    self._apply_window_resize(event.w, event.h)
+                    ui.apply_window_resize(self, event.w, event.h)
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         self.running = False
@@ -516,10 +530,6 @@ class Config:
             self.clock.tick(30)
         pygame.quit()
 
-    def _apply_window_resize(self, new_w, new_h):
-
-        ui.apply_window_resize(self, new_w, new_h)
-
     def _handle_key_press(self, event):
         if self.active_input:
             self._handle_input_key(event)
@@ -533,6 +543,7 @@ class Config:
             return
         elif key == pygame.K_ESCAPE:
             self.active_input = None
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
             return
         elif key == pygame.K_BACKSPACE:
             if self.input_cursor > 0:
@@ -621,7 +632,11 @@ class Config:
                     continue
 
                 field_x = config_x + self.padding + self.label_width
-                field_rect = pygame.Rect(field_x, config_y + 7, self.field_width, 25)
+                field_y = config_y + 7
+                if param_data['type'] == 'dropdown':
+                    field_rect = pygame.Rect(field_x, field_y, self.max_dropdown_width, ui.ELEMENT_HEIGHT)
+                else:
+                    field_rect = ui.create_input_rect(field_x, field_y)
 
                 if param_data['type'] == 'dropdown':
                     if field_rect.collidepoint(x, y):
@@ -658,6 +673,11 @@ class Config:
                 config_y += 40
 
             config_y -= 8
+
+        if self.hovered_input_field:
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_IBEAM)
+        else:
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
             config_y += self.padding
             category_index += 1
 
@@ -718,7 +738,11 @@ class Config:
                     continue
 
                 field_x = config_x + self.padding + self.label_width
-                field_rect = pygame.Rect(field_x, config_y + 7, self.field_width, 25)
+                field_y = config_y + 7
+                if param_data['type'] == 'dropdown':
+                    field_rect = pygame.Rect(field_x, field_y, self.max_dropdown_width, ui.ELEMENT_HEIGHT)
+                else:
+                    field_rect = ui.create_input_rect(field_x, field_y)
 
                 if field_rect.collidepoint(x, y):
 
@@ -738,12 +762,9 @@ class Config:
                         self.open_dropdown = None
                     if self.active_input:
                         self._save_input()
-                    if param_name == 'model_path' and category == 'agent':
-                        self._open_model_file_dialog(category, param_name)
-                    else:
-                        self.active_input = (category, param_name)
-                        self.input_text = param_data['value']
-                        self.input_cursor = len(self.input_text)
+                    self.active_input = (category, param_name)
+                    self.input_text = param_data['value']
+                    self.input_cursor = len(self.input_text)
                     return
 
                 if self.open_dropdown == (category, param_name):
@@ -802,6 +823,7 @@ class Config:
             self._clear_error(category, param_name)
 
         self.active_input = None
+        pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
 
     def _save_dropdown_selection(self):
         if not self.open_dropdown:
@@ -813,31 +835,11 @@ class Config:
         self._clear_error(category, param_name)
         self.open_dropdown = None
 
-    def _open_model_file_dialog(self, category, param_name):
-
-        current_path = self.config_params[category][param_name]['value']
-        default_dir = (
-            os.path.dirname(current_path) if os.path.dirname(current_path) and
-            os.path.exists(os.path.dirname(current_path)) else os.getcwd())
-
-        file_path = ui.ask_open_filename(
-            title="Select Model File",
-            filetypes=[("PyTorch Model", "*.pth"), ("All Files", "*.*")],
-            initialdir=default_dir
-        )
-
-        if file_path:
-            self.config_params[category][param_name]['value'] = file_path
-
-            if category == 'agent' and param_name == 'model_path':
-                self._validate_model_path(file_path)
-
-            self.render()
-            pygame.display.flip()
-
     def _handle_scroll(self, scroll_y):
         self.scroll_offset -= scroll_y * 20
-        self.scroll_offset = max(0, min(self.scroll_offset, self._calculate_max_scroll()))
+        max_scroll = ui.calculate_max_scroll(
+            self._calculate_content_height(), self.window_height)
+        self.scroll_offset = max(0, min(self.scroll_offset, max_scroll))
 
     def _calculate_content_height(self):
         height = 0
@@ -866,9 +868,6 @@ class Config:
         height += self.padding
         return height
 
-    def _calculate_max_scroll(self):
-        return ui.calculate_max_scroll(self._calculate_content_height(), self.window_height)
-
     def _render_tooltip(self):
         if not self.hovered_param_description:
             return
@@ -894,7 +893,11 @@ class Config:
         self.screen.fill(ui.BLACK)
 
         self._render_config_area()
-        self._render_scroll_bar()
+        geometry = ui.calculate_scroll_bar_geometry(
+            self.window_width, self.window_height,
+            self._calculate_content_height(), self.scroll_offset
+        )
+        ui.render_scroll_bar(self.screen, geometry, self.scroll_bar_hover, self.scroll_bar_dragging)
         self._render_dropdown_on_top()
         self._render_tooltip()
 
@@ -930,12 +933,12 @@ class Config:
         else:
             ui.draw_rounded_rect(self.screen, field_rect, color, radius=field_rect.height // 2)
         display_value = self._get_option_display_name(param_name, str(param_data['value']))
-        right_padding = 12
-        available_width = field_rect.width - (10 + right_padding)
+        arrow_space = ui.DROPDOWN_ARROW_SPACING + (ui.DROPDOWN_ARROW_SIZE * 2) + ui.ELEMENT_PADDING
+        available_width = field_rect.width - ui.ELEMENT_PADDING - arrow_space
         display_value = ui.truncate_text_to_fit(ui.FONT_SMALL, display_value, available_width)
         val_surf, val_rect = ui.render_text_smooth(ui.FONT_SMALL, display_value, ui.WHITE)
         val_y = int(field_rect.centery - val_rect.height / 2)
-        self.screen.blit(val_surf, (field_rect.x + 10, val_y))
+        self.screen.blit(val_surf, (field_rect.x + ui.ELEMENT_PADDING, val_y))
         label_pos = (config_x + self.padding, label_y)
         self.screen.blit(label_surf, label_pos)
         if is_open:
@@ -946,46 +949,52 @@ class Config:
                 alpha_surf.blit(label_surf, (0, 0))
                 self.open_dropdown_label_saved = alpha_surf
             self.open_dropdown_label_pos = label_pos
-        arrow_cx, arrow_cy = field_rect.right - right_padding, field_rect.centery
-        ui.draw_dropdown_arrow(self.screen, arrow_cx, arrow_cy, 4, is_open)
+        arrow_cx = field_rect.right - ui.ELEMENT_PADDING - ui.DROPDOWN_ARROW_SIZE
+        arrow_cy = field_rect.centery
+        ui.draw_dropdown_arrow(self.screen, arrow_cx, arrow_cy, ui.DROPDOWN_ARROW_SIZE, is_open)
 
     def _render_parameter_input(self, field_rect, category, param_name, param_data, label_surf, config_x, label_y):
-        is_hovered = (self.hovered_input_field == (category, param_name))
+        padding = ui.ELEMENT_PADDING
         if self.active_input == (category, param_name):
-            pygame.draw.rect(self.screen, ui.GRAY, field_rect, border_radius=field_rect.height // 2)
-            available_width = field_rect.width - 20
+            pygame.draw.rect(self.screen, ui.LIGHT_GRAY, field_rect, width=2, border_radius=field_rect.height // 2)
+            available_width = field_rect.width - (padding * 2)
+
+            text_before_cursor = self.input_text[:self.input_cursor]
+            cursor_x = ui.render_text_smooth(ui.FONT_SMALL,
+                                             text_before_cursor, ui.WHITE)[1].width if text_before_cursor else 0
+
             text_surf, text_rect = ui.render_text_smooth(ui.FONT_SMALL, self.input_text, ui.WHITE)
-            val_y = int(field_rect.centery - text_rect.height / 2)
+            val_y = ui.calculate_input_text_y(field_rect, text_rect)
+
             scroll_offset = 0
             if text_rect.width > available_width:
-                text_before_cursor = self.input_text[:self.input_cursor]
-                cursor_x = ui.render_text_smooth(ui.FONT_SMALL,
-                                                 text_before_cursor, ui.WHITE)[1].width if text_before_cursor else 0
-                if cursor_x + 20 > available_width:
-                    scroll_offset = max(0, min(cursor_x - available_width + 30, text_rect.width - available_width))
+                cursor_margin = 8
+                if cursor_x + padding > available_width:
+                    scroll_offset = cursor_x - available_width + cursor_margin
+                scroll_offset = max(0, min(scroll_offset, text_rect.width - available_width))
+
             if text_rect.width > available_width:
-                clipped_surf = pygame.Surface((available_width, text_rect.height), pygame.SRCALPHA)
-                clipped_surf.blit(text_surf, (0, 0), (scroll_offset, 0, available_width, text_rect.height))
-                self.screen.blit(clipped_surf, (field_rect.x + 10, val_y))
+                border_width = 2
+                clipped_height = field_rect.bottom - val_y - border_width
+                clipped_surf = pygame.Surface((available_width, clipped_height))
+                clipped_surf.fill(ui.BLACK)
+                clipped_surf.blit(text_surf, (-scroll_offset, 0))
+                self.screen.blit(clipped_surf, (field_rect.x + padding, val_y))
             else:
-                self.screen.blit(text_surf, (field_rect.x + 10, val_y))
+                self.screen.blit(text_surf, (field_rect.x + padding, val_y))
+
             if int(time.time() * 2) % 2:
-                text_before_cursor = self.input_text[:self.input_cursor]
-                if text_before_cursor:
-                    cx = field_rect.x + 10 + \
-                        ui.render_text_smooth(ui.FONT_SMALL, text_before_cursor, ui.WHITE)[1].width - scroll_offset
-                    cx = max(field_rect.x + 10, min(cx, field_rect.right - 10))
-                else:
-                    cx = field_rect.x + 10
+                cx = field_rect.x + padding + cursor_x - scroll_offset
+                cx = max(field_rect.x + padding, min(cx, field_rect.right - padding))
                 pygame.draw.line(self.screen, ui.WHITE, (cx, val_y), (cx, val_y + text_rect.height), 2)
         else:
-            field_color = ui.LIGHT_GRAY if is_hovered else ui.GRAY
-            pygame.draw.rect(self.screen, field_color, field_rect, border_radius=field_rect.height // 2)
-            available_width = field_rect.width - 20
+            outline_color = ui.GRAY
+            pygame.draw.rect(self.screen, outline_color, field_rect, width=2, border_radius=field_rect.height // 2)
+            available_width = field_rect.width - (padding * 2)
             display_text = ui.truncate_text_to_fit(ui.FONT_SMALL, str(param_data['value']), available_width)
             val_surf, val_rect = ui.render_text_smooth(ui.FONT_SMALL, display_text, ui.WHITE)
-            val_y = int(field_rect.centery - val_rect.height / 2)
-            self.screen.blit(val_surf, (field_rect.x + 10, val_y))
+            val_y = ui.calculate_input_text_y(field_rect, val_rect)
+            self.screen.blit(val_surf, (field_rect.x + padding, val_y))
         self.screen.blit(label_surf, (config_x + self.padding, label_y))
 
     def _render_parameter_error(self, config_x, field_rect, category, param_name):
@@ -1004,22 +1013,26 @@ class Config:
         bar_rect = pygame.Rect(0, bar_y, self.window_width, bottom_bar_height)
         pygame.draw.rect(self.screen, ui.DARK_GRAY, bar_rect)
 
-        btn_w, btn_h = self.field_width, 30
-        btn_spacing = 20
-        btn_x = config_x + (self.category_box_width - (btn_w * 2 + btn_spacing)) // 2
-        button_y = bar_y + (bottom_bar_height - btn_h) // 2
-
         agent_mode = self.config_params['general']['agent_mode']['value']
         button_text = "Start Training" if agent_mode == 'train' else "Start Testing"
-        start_rect = pygame.Rect(btn_x, button_y, btn_w, btn_h)
-        ui.draw_button_with_text(self.screen, start_rect, ui.FONT_SMALL, button_text, ui.WHITE,
-                                 ui.GRAY, ui.LIGHT_GRAY, self.start_button_hover)
-        self.start_button_rect = start_rect
 
-        reset_rect = pygame.Rect(btn_x + btn_w + btn_spacing, button_y, btn_w, btn_h)
+        start_button_width = ui.calculate_button_width(button_text, ui.FONT_SMALL)
+        reset_button_width = ui.calculate_button_width("Reset to Defaults", ui.FONT_SMALL)
+        button_width = max(start_button_width, reset_button_width)
+        btn_spacing = 20
+        total_buttons_width = button_width + btn_spacing + button_width
+        btn_x = config_x + (self.category_box_width - total_buttons_width) // 2
+        button_y = bar_y + (bottom_bar_height - ui.ELEMENT_HEIGHT) // 2
+
+        reset_rect = pygame.Rect(btn_x, button_y, button_width, ui.ELEMENT_HEIGHT)
         ui.draw_button_with_text(self.screen, reset_rect, ui.FONT_SMALL, "Reset to Defaults", ui.WHITE,
                                  ui.GRAY, ui.LIGHT_GRAY, self.reset_button_hover)
         self.reset_button_rect = reset_rect
+
+        start_rect = pygame.Rect(btn_x + button_width + btn_spacing, button_y, button_width, ui.ELEMENT_HEIGHT)
+        ui.draw_button_with_text(self.screen, start_rect, ui.FONT_SMALL, button_text, ui.WHITE,
+                                 ui.GRAY, ui.LIGHT_GRAY, self.start_button_hover)
+        self.start_button_rect = start_rect
 
     def _render_config_area(self):
         config_x = (self.window_width - self.category_box_width) // 2
@@ -1052,28 +1065,23 @@ class Config:
                     continue
                 label_surf, label_rect = ui.render_text_smooth(ui.FONT_SMALL, param_data['name'] + ":", ui.WHITE)
                 field_y = config_y + 7
-                field_rect = pygame.Rect(config_x + self.padding + self.label_width, field_y, self.field_width, 25)
-                label_y = int(field_y + 12.5 - label_rect.height / 2)
+                field_x = config_x + self.padding + self.label_width
+                label_y = int(field_y + ui.ELEMENT_HEIGHT // 2 - label_rect.height / 2)
 
                 if param_data['type'] == 'dropdown':
+                    field_rect = pygame.Rect(field_x, field_y, self.max_dropdown_width, ui.ELEMENT_HEIGHT)
                     self._render_parameter_dropdown(config_x,
                                                     field_rect, category, param_name, param_data, label_surf, label_y)
                     if self.open_dropdown == (category, param_name):
                         self.open_dropdown_field_rect = field_rect
                 else:
+                    field_rect = ui.create_input_rect(field_x, field_y)
                     self._render_parameter_input(field_rect,
                                                  category, param_name, param_data, label_surf, config_x, label_y)
 
                 config_y += self._render_parameter_error(config_x, field_rect, category, param_name)
                 config_y += 40
             config_y = config_y - 8 + self.padding
-
-    def _render_scroll_bar(self):
-        geometry = ui.calculate_scroll_bar_geometry(
-            self.window_width, self.window_height,
-            self._calculate_content_height(), self.scroll_offset
-        )
-        ui.render_scroll_bar(self.screen, geometry, self.scroll_bar_hover, self.scroll_bar_dragging)
 
     def _render_dropdown_on_top(self):
         if not self.open_dropdown or self.open_dropdown_field_rect is None:
@@ -1085,8 +1093,8 @@ class Config:
         opts = [o for o in self.dropdown_options if o != param_data['value']]
         dd_y = field_rect.bottom
 
-        right_padding = 12
-        horizontal_padding = 10
+        right_padding = ui.DROPDOWN_ARROW_SPACING
+        horizontal_padding = ui.ELEMENT_PADDING
         option_height = 25
         option_radius = option_height // 2
 

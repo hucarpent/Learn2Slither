@@ -39,11 +39,11 @@ class Interpreter:
         max_distance = max(board_height, board_width)
 
         for direction in directions:
-            scan_coords = self._add_tuples(head_coords, direction)
+            scan_coords = tuple(a + b for a, b in zip(head_coords, direction))
             scan_distance = 1
 
             while (cell_type := board[scan_coords]) == 0:
-                scan_coords = self._add_tuples(scan_coords, direction)
+                scan_coords = tuple(a + b for a, b in zip(scan_coords, direction))
                 scan_distance += 1
 
             norm_dist = 1.0 - (scan_distance / max_distance)
@@ -63,10 +63,6 @@ class Interpreter:
             state = state[:expected_size]
 
         return np.array(state, dtype=np.float32)
-
-    def _add_tuples(self, t1, t2):
-
-        return tuple(a + b for a, b in zip(t1, t2))
 
     def process_step(self, board, head_coords, directions, action, item_hit=None, done=False):
 

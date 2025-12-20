@@ -5,9 +5,9 @@ from io import BytesIO
 import matplotlib.pyplot as plt
 import pygame
 import sys
-import os
 import numpy as np
 import matplotlib
+import time
 matplotlib.use('Agg')
 
 
@@ -35,6 +35,19 @@ class Summary:
         self.save_button_rect = None
         self.back_button_hover = False
         self.save_button_hover = False
+
+        if self.agent and hasattr(self.agent, 'model_path') and self.agent.model_path:
+            default_path = self.agent.model_path
+            if not default_path.endswith('.pth'):
+                default_path = 'model.pth'
+            self.model_path_input_text = default_path
+        else:
+            self.model_path_input_text = "model.pth"
+        self.model_path_input_active = False
+        self.model_path_input_cursor = len(self.model_path_input_text)
+        self.model_path_input_rect = None
+        self.model_path_input_hover = False
+        self.model_path_error = None
 
         self.data = {}
         self.graphs = {}
@@ -575,27 +588,53 @@ class Summary:
         bar_rect = pygame.Rect(0, bar_y, self.window_width, bottom_bar_height)
         pygame.draw.rect(self.screen, ui.DARK_GRAY, bar_rect)
 
-        button_width = 200
-        button_height = ui.BUTTON_HEIGHT
+        back_button_width = ui.calculate_button_width("Back to Configuration", ui.FONT_SMALL)
 
-        total_buttons_width = button_width
+        total_buttons_width = back_button_width
         if self.agent and self.agent.mode == 'train':
-            total_buttons_width = button_width * 2 + 20
+            save_button_width = ui.calculate_button_width("Save", ui.FONT_SMALL)
+            input_width = ui.calculate_input_width()
+            label_text = "Model Path:"
+            label_surf, label_rect = ui.render_text_smooth(ui.FONT_SMALL, label_text, ui.WHITE)
+            label_width = label_rect.width
+            label_spacing = 8
+            total_buttons_width = (back_button_width + 30 + label_width + label_spacing +
+                                   input_width + 10 + save_button_width)
+        else:
+            save_button_width = 0
+            input_width = 0
+            label_width = 0
+            label_spacing = 0
+            label_surf = None
+            label_rect = None
 
         start_x = (self.window_width - total_buttons_width) // 2
 
-        self.back_button_rect = pygame.Rect(start_x, bar_y + (bottom_bar_height -
-                                            button_height) // 2, button_width, button_height)
+        button_y = bar_y + (bottom_bar_height - ui.ELEMENT_HEIGHT) // 2
+        self.back_button_rect = ui.create_button_rect(start_x, button_y, "Back to Configuration", ui.FONT_SMALL)
         ui.draw_button_with_text(self.screen, self.back_button_rect, ui.FONT_SMALL, "Back to Configuration", ui.WHITE,
                                  ui.GRAY, ui.LIGHT_GRAY, self.back_button_hover)
 
         if self.agent and self.agent.mode == 'train':
-            self.save_button_rect = pygame.Rect(start_x + button_width + 20, bar_y +
-                                                (bottom_bar_height - button_height) // 2, button_width, button_height)
-            ui.draw_button_with_text(self.screen, self.save_button_rect, ui.FONT_SMALL, "Save Model", ui.WHITE,
+            label_x = start_x + back_button_width + 30
+            label_y = int(button_y + ui.ELEMENT_HEIGHT // 2 - label_rect.height / 2)
+            self.screen.blit(label_surf, (label_x, label_y))
+
+            input_x = label_x + label_width + label_spacing
+            self.model_path_input_rect = ui.create_input_rect(input_x, button_y)
+            self._render_model_path_input()
+            self._render_model_path_error(label_x)
+
+            save_x = input_x + input_width + 10
+            self.save_button_rect = ui.create_button_rect(save_x, button_y, "Save", ui.FONT_SMALL)
+            ui.draw_button_with_text(self.screen, self.save_button_rect, ui.FONT_SMALL, "Save", ui.WHITE,
                                      ui.GRAY, ui.LIGHT_GRAY, self.save_button_hover)
 
-        self._render_scroll_bar()
+        geometry = ui.calculate_scroll_bar_geometry(
+            self.window_width, self.window_height,
+            self._calculate_content_height(), self.scroll_offset
+        )
+        ui.render_scroll_bar(self.screen, geometry, self.scroll_bar_hover, self.scroll_bar_dragging)
 
     def _calculate_content_height(self):
 
@@ -639,22 +678,117 @@ class Summary:
 
         return height
 
-    def _calculate_max_scroll(self):
-
-        return ui.calculate_max_scroll(self._calculate_content_height(), self.window_height)
-
     def _handle_scroll(self, scroll_y):
-
         self.scroll_offset -= scroll_y * 20
-        self.scroll_offset = max(0, min(self.scroll_offset, self._calculate_max_scroll()))
+        max_scroll = ui.calculate_max_scroll(
+            self._calculate_content_height(), self.window_height)
+        self.scroll_offset = max(0, min(self.scroll_offset, max_scroll))
 
-    def _render_scroll_bar(self):
+    def _render_model_path_input(self):
+        if not self.model_path_input_rect:
+            return
 
-        geometry = ui.calculate_scroll_bar_geometry(
-            self.window_width, self.window_height,
-            self._calculate_content_height(), self.scroll_offset
-        )
-        ui.render_scroll_bar(self.screen, geometry, self.scroll_bar_hover, self.scroll_bar_dragging)
+        field_rect = self.model_path_input_rect
+
+        padding = ui.ELEMENT_PADDING
+        if self.model_path_input_active:
+            pygame.draw.rect(self.screen, ui.LIGHT_GRAY, field_rect, width=2, border_radius=field_rect.height // 2)
+            available_width = field_rect.width - (padding * 2)
+
+            text_before_cursor = self.model_path_input_text[:self.model_path_input_cursor]
+            cursor_x = ui.render_text_smooth(ui.FONT_SMALL,
+                                             text_before_cursor, ui.WHITE)[1].width if text_before_cursor else 0
+
+            text_surf, text_rect = ui.render_text_smooth(ui.FONT_SMALL, self.model_path_input_text, ui.WHITE)
+            val_y = ui.calculate_input_text_y(field_rect, text_rect)
+
+            scroll_offset = 0
+            if text_rect.width > available_width:
+                cursor_margin = 8
+                if cursor_x + padding > available_width:
+                    scroll_offset = cursor_x - available_width + cursor_margin
+                scroll_offset = max(0, min(scroll_offset, text_rect.width - available_width))
+
+            if text_rect.width > available_width:
+                border_width = 2
+                clipped_height = field_rect.bottom - val_y - border_width
+                clipped_surf = pygame.Surface((available_width, clipped_height))
+                clipped_surf.fill(ui.BLACK)
+                clipped_surf.blit(text_surf, (-scroll_offset, 0))
+                self.screen.blit(clipped_surf, (field_rect.x + padding, val_y))
+            else:
+                self.screen.blit(text_surf, (field_rect.x + padding, val_y))
+
+            if int(time.time() * 2) % 2:
+                cx = field_rect.x + padding + cursor_x - scroll_offset
+                cx = max(field_rect.x + padding, min(cx, field_rect.right - padding))
+                pygame.draw.line(self.screen, ui.WHITE, (cx, val_y), (cx, val_y + text_rect.height), 2)
+        else:
+            outline_color = ui.GRAY
+            pygame.draw.rect(self.screen, outline_color, field_rect, width=2, border_radius=field_rect.height // 2)
+            available_width = field_rect.width - (padding * 2)
+            display_text = self.model_path_input_text if self.model_path_input_text else "Enter model path..."
+            display_text = ui.truncate_text_to_fit(ui.FONT_SMALL, display_text, available_width)
+            val_surf, val_rect = ui.render_text_smooth(ui.FONT_SMALL, display_text, ui.WHITE)
+            val_y = ui.calculate_input_text_y(field_rect, val_rect)
+            self.screen.blit(val_surf, (field_rect.x + padding, val_y))
+
+    def _render_model_path_error(self, label_x):
+        if not self.model_path_error or not self.model_path_input_rect:
+            return
+
+        label_text = "Model Path:"
+        label_surf, label_rect = ui.render_text_smooth(ui.FONT_SMALL, label_text, ui.WHITE)
+        label_width = label_rect.width
+        label_spacing = 8
+        error_width = label_width + label_spacing + self.model_path_input_rect.width
+        error_msg = ui.truncate_text_to_fit(ui.FONT_SMALL, self.model_path_error, error_width)
+        err_surf, _ = ui.render_text_smooth(ui.FONT_SMALL, error_msg, ui.RED)
+        self.screen.blit(err_surf, (label_x, self.model_path_input_rect.bottom + 2))
+
+    def _handle_input_key(self, event):
+        key = event.key
+        if key == pygame.K_RETURN:
+            self.model_path_input_active = False
+            return
+        elif key == pygame.K_ESCAPE:
+            self.model_path_input_active = False
+            return
+        elif key == pygame.K_BACKSPACE:
+            if self.model_path_input_cursor > 0:
+                self.model_path_input_text = (
+                    self.model_path_input_text[:self.model_path_input_cursor - 1] +
+                    self.model_path_input_text[self.model_path_input_cursor:])
+                self.model_path_input_cursor -= 1
+                self.model_path_error = None  # Clear error when user edits
+            return
+        elif key == pygame.K_DELETE:
+            if self.model_path_input_cursor < len(self.model_path_input_text):
+                self.model_path_input_text = (
+                    self.model_path_input_text[:self.model_path_input_cursor] +
+                    self.model_path_input_text[self.model_path_input_cursor + 1:])
+                self.model_path_error = None  # Clear error when user edits
+            return
+        elif key == pygame.K_LEFT:
+            if self.model_path_input_cursor > 0:
+                self.model_path_input_cursor -= 1
+            return
+        elif key == pygame.K_RIGHT:
+            if self.model_path_input_cursor < len(self.model_path_input_text):
+                self.model_path_input_cursor += 1
+            return
+        elif key == pygame.K_HOME:
+            self.model_path_input_cursor = 0
+            return
+        elif key == pygame.K_END:
+            self.model_path_input_cursor = len(self.model_path_input_text)
+            return
+        elif event.unicode and event.unicode.isprintable():
+            self.model_path_input_text = (
+                self.model_path_input_text[:self.model_path_input_cursor] + event.unicode +
+                self.model_path_input_text[self.model_path_input_cursor:])
+            self.model_path_input_cursor += 1
+            self.model_path_error = None  # Clear error when user types
 
     def _save_model(self):
 
@@ -662,30 +796,26 @@ class Summary:
             return
 
         try:
-            default_path = self.agent.model_path
-            if not default_path.endswith('.pth'):
-                default_path = 'model.pth'
-
-            file_path = ui.ask_save_filename(
-                title="Save Model",
-                filetypes=[("PyTorch Model", "*.pth"), ("All Files", "*.*")],
-                initialdir=os.path.dirname(default_path) if os.path.dirname(default_path) else None,
-                initialfile=os.path.basename(default_path)
-            )
+            file_path = self.model_path_input_text.strip()
 
             if not file_path:
+                default_path = self.agent.model_path if hasattr(self.agent, 'model_path') else 'model.pth'
+                if not default_path.endswith('.pth'):
+                    default_path = 'model.pth'
                 file_path = default_path
+
+            if not file_path.endswith('.pth'):
+                file_path += '.pth'
 
             torch.save(self.agent.q_network.state_dict(), file_path)
             print(f"Model saved to {file_path}")
             self.agent.model_path = file_path
+            self.model_path_input_text = file_path
+            self.model_path_error = None  # Clear error on success
 
         except Exception as e:
-            print(f"Error saving model: {e}")
-
-    def _apply_window_resize(self, new_w, new_h):
-
-        ui.apply_window_resize(self, new_w, new_h)
+            error_msg = str(e)
+            self.model_path_error = error_msg
 
     def _handle_events(self):
 
@@ -695,13 +825,17 @@ class Summary:
                 self.should_call_callback = False
                 return False
             elif event.type == pygame.VIDEORESIZE:
-                self._apply_window_resize(event.w, event.h)
+                ui.apply_window_resize(self, event.w, event.h)
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-
-                    self.running = False
-                    self.should_call_callback = True
-                    return False
+                    if self.model_path_input_active:
+                        self.model_path_input_active = False
+                    else:
+                        self.running = False
+                        self.should_call_callback = True
+                        return False
+                elif self.model_path_input_active:
+                    self._handle_input_key(event)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     if self.back_button_rect and self.back_button_rect.collidepoint(event.pos):
@@ -710,6 +844,20 @@ class Summary:
                         return False
                     if self.save_button_rect and self.save_button_rect.collidepoint(event.pos):
                         self._save_model()
+                    if self.model_path_input_rect and self.model_path_input_rect.collidepoint(event.pos):
+                        if not self.model_path_input_active:
+                            self.model_path_input_active = True
+                            if not self.model_path_input_text:
+                                default_path = (self.agent.model_path
+                                                if (self.agent and hasattr(self.agent, 'model_path'))
+                                                else 'model.pth')
+                                if not default_path.endswith('.pth'):
+                                    default_path = 'model.pth'
+                                self.model_path_input_text = default_path
+                                self.model_path_input_cursor = len(self.model_path_input_text)
+                    elif self.model_path_input_active:
+                        self.model_path_input_active = False
+                        pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
                     geometry = ui.calculate_scroll_bar_geometry(
                         self.window_width, self.window_height,
                         self._calculate_content_height(), self.scroll_offset
@@ -731,6 +879,13 @@ class Summary:
                     self.back_button_rect.collidepoint(event.pos) if self.back_button_rect else False)
                 self.save_button_hover = (
                     self.save_button_rect.collidepoint(event.pos) if self.save_button_rect else False)
+                self.model_path_input_hover = (
+                    self.model_path_input_rect.collidepoint(event.pos) if self.model_path_input_rect else False)
+
+                if self.model_path_input_hover:
+                    pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_IBEAM)
+                else:
+                    pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
 
                 geometry = ui.calculate_scroll_bar_geometry(
                     self.window_width, self.window_height,
