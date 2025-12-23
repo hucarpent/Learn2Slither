@@ -4,6 +4,7 @@ from torch import optim
 import numpy as np
 import copy
 import os
+from validation import validate_float, validate_int
 
 
 class ReplayBuffer:
@@ -43,9 +44,8 @@ class ReplayBuffer:
 
 class Network(nn.Module):
 
-    def __init__(self, num_hidden_layers=3,
-                 hidden_layer_sizes=[128, 128, 128],
-                 activation='relu', input_size=20):
+    def __init__(self, num_hidden_layers, hidden_layer_sizes,
+                 activation, input_size):
         super(Network, self).__init__()
 
         layers = []
@@ -114,42 +114,26 @@ class Agent:
 
     def _validate_float(self, params, key, attr_name, errors, min_val=None,
                         max_val=None, error_type='float'):
-        if key in params:
-            try:
-                value = float(params[key])
-                setattr(self, attr_name, value)
-                if min_val is not None and value <= min_val:
-                    errors[key] = f'must be > {min_val}'
-                elif max_val is not None and value > max_val:
-                    errors[key] = f'must be ≤ {max_val}'
-                elif (min_val is not None and max_val is not None and
-                      not (min_val < value <= max_val)):
-                    errors[key] = f'must be {min_val}-{max_val}'
-            except ValueError:
-                errors[key] = f'must be a {error_type}'
+        value = validate_float(
+            params, key, attr_name, errors, min_val, max_val, error_type
+        )
+        if value is not None and not errors[key]:
+            setattr(self, attr_name, value)
 
     def _validate_int(self, params, key, attr_name, errors,
                       min_val=None, max_val=None, valid_flag=None):
-        if key in params:
-            try:
-                value = int(params[key])
-                setattr(self, attr_name, value)
-                is_valid = True
-                if min_val is not None and value < min_val:
-                    errors[key] = f'must be ≥ {min_val}'
-                    is_valid = False
-                elif max_val is not None and value > max_val:
-                    errors[key] = f'must be ≤ {max_val}'
-                    is_valid = False
-                if valid_flag is not None:
-                    valid_flag[0] = is_valid
-                return is_valid
-            except ValueError:
-                errors[key] = 'must be an int'
-                if valid_flag is not None:
-                    valid_flag[0] = False
-                return False
-        return True
+        value = validate_int(
+            params, key, attr_name, errors, min_val, max_val, valid_flag
+        )
+        if value is not None and not errors[key]:
+            setattr(self, attr_name, value)
+            return True
+        if valid_flag is None:
+            return False
+        elif valid_flag:
+            return valid_flag[0]
+        else:
+            return True
 
     def validate(self, params):
         errors = {key: '' for key in params.keys()}
@@ -198,7 +182,7 @@ class Agent:
                 if (num_hidden_layers_valid[0] and
                         hidden_layer_size_valid[0] and activation_valid):
                     try:
-                        detected_input_size = 20
+                        detected_input_size = 16
                         try:
                             state_dict = torch.load(
                                 self.model_path, map_location=self.device
@@ -265,12 +249,12 @@ class Agent:
                 torch.cuda.empty_cache()
 
             self.target_update_count = 0
-            self.memory = ReplayBuffer(self.memory_size, 20, self.device)
+            self.memory = ReplayBuffer(self.memory_size, 16, self.device)
 
             self.q_network = Network(
                 num_hidden_layers=self.num_hidden_layers,
                 hidden_layer_sizes=self.hidden_layer_sizes,
-                activation=self.activation
+                activation=self.activation, input_size=16
             ).to(self.device)
             self.target_q_network = copy.deepcopy(self.q_network)
             self.target_q_network.eval()
@@ -279,22 +263,18 @@ class Agent:
             )
             self.criterion = nn.MSELoss()
         elif self.mode == 'test':
-            detected_input_size = 20
-            if os.path.exists(self.model_path):
-                try:
-                    state_dict = torch.load(self.model_path,
-                                            map_location=self.device)
-                    first_layer_key = None
-                    for key in state_dict.keys():
-                        if ('weight' in key and
-                                ('0' in key or 'model.0' in key)):
-                            first_layer_key = key
-                            break
-                    if first_layer_key:
-                        input_size = state_dict[first_layer_key].shape[1]
-                        detected_input_size = input_size
-                except Exception:
-                    pass
+            detected_input_size = 16
+            state_dict = torch.load(self.model_path,
+                                    map_location=self.device)
+            first_layer_key = None
+            for key in state_dict.keys():
+                if ('weight' in key and
+                        ('0' in key or 'model.0' in key)):
+                    first_layer_key = key
+                    break
+            if first_layer_key:
+                input_size = state_dict[first_layer_key].shape[1]
+                detected_input_size = input_size
 
             self.q_network = Network(
                 num_hidden_layers=self.num_hidden_layers,
@@ -302,44 +282,14 @@ class Agent:
                 activation=self.activation,
                 input_size=detected_input_size
             ).to(self.device)
-            try:
-                if os.path.exists(self.model_path):
-                    self.q_network.load_state_dict(
-                        torch.load(self.model_path, map_location=self.device)
-                    )
-                else:
-                    print(
-                        f"Warning: Model not found at {self.model_path}, "
-                        f"using random weights"
-                    )
-            except Exception as e:
-                error_msg = str(e)
-                if 'pop from empty list' in error_msg:
-                    raise ValueError(
-                        "Invalid or corrupted model file. "
-                        "Please select a valid model."
-                    )
-                elif ('size mismatch' in error_msg.lower() or
-                      'unexpected key' in error_msg.lower()):
-                    raise ValueError(
-                        "Model architecture mismatch. The model doesn't match "
-                        "the current network configuration."
-                    )
-                elif ('not a zip file' in error_msg.lower() or
-                      'invalid file' in error_msg.lower()):
-                    raise ValueError(
-                        "Not a valid PyTorch model file. "
-                        "Please select a .pth file."
-                    )
-                else:
-                    raise ValueError(f"Error loading model: {error_msg}")
+            self.q_network.load_state_dict(
+                torch.load(self.model_path, map_location=self.device)
+            )
             self.q_network.eval()
             self.target_q_network = copy.deepcopy(self.q_network)
 
     def act(self, state):
-
         state = np.array(state, dtype=np.float32)
-
         with torch.no_grad():
             q_values = self.q_network(
                 torch.FloatTensor(state).unsqueeze(0).to(self.device)

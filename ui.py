@@ -14,23 +14,40 @@ RED = (244, 67, 54)
 DARK_BLUE = (50, 100, 200)
 LIGHT_BLUE = (100, 150, 255)
 
-FONT_SMALL = pygame.freetype.SysFont('arial', 18)
-FONT_MEDIUM = pygame.freetype.SysFont('arial', 24)
+FONT_SMALL = pygame.freetype.SysFont("arial", 18)
+FONT_MEDIUM = pygame.freetype.SysFont("arial", 24)
 
 BOTTOM_BAR_HEIGHT = 80
 SCROLL_BAR_VERTICAL_PADDING = 4
 SCROLL_BAR_WIDTH = 15
 BUTTON_HEIGHT = 30
-SEPARATOR_HEIGHT = 31
+SEPARATOR_HEIGHT = 30
 CONTENT_PADDING = 20
-MIN_WINDOW_WIDTH = 1100
-MIN_WINDOW_HEIGHT = 600
 
 ELEMENT_HEIGHT = 30
-BASE_INPUT_WIDTH = 200
+BASE_INPUT_WIDTH = 170
 ELEMENT_PADDING = 12
 DROPDOWN_ARROW_SIZE = 4
 DROPDOWN_ARROW_SPACING = 10
+
+ROW_HEIGHT = 40
+FIELD_VERTICAL_OFFSET = 8
+TITLE_BOTTOM_SPACING = 10
+TITLE_EXTRA_SPACING = 10
+CATEGORY_BOTTOM_ADJUSTMENT = 8
+ERROR_SPACING = 20
+DROPDOWN_OPTION_HEIGHT = 30
+SCROLL_STEP = 20
+CURSOR_MARGIN = 8
+BUTTON_SPACING = 20
+TOOLTIP_PADDING_X = 20
+TOOLTIP_PADDING_Y = 10
+TOOLTIP_OFFSET = 15
+SEPARATOR_OFFSET = 15
+LABEL_WIDTH = 230
+STATS_WIDTH = 250
+GRAPH_HEIGHT = 280
+ELEMENT_SPACING = 15
 
 
 def calculate_button_width(text, font=FONT_SMALL):
@@ -38,10 +55,16 @@ def calculate_button_width(text, font=FONT_SMALL):
     return text_rect.width + (ELEMENT_PADDING * 2)
 
 
-def calculate_dropdown_width(options, font=FONT_SMALL, get_display_name_func=None):
+def calculate_dropdown_width(
+    options, font=FONT_SMALL, get_display_name_func=None
+):
     max_width = 0
     for option in options:
-        display_text = get_display_name_func(option) if get_display_name_func else str(option)
+        display_text = (
+            get_display_name_func(option)
+            if get_display_name_func
+            else str(option)
+        )
         _, text_rect = render_text_smooth(font, display_text, WHITE)
         max_width = max(max_width, text_rect.width)
 
@@ -63,9 +86,32 @@ def create_input_rect(x, y):
     return pygame.Rect(x, y, width, ELEMENT_HEIGHT)
 
 
+_reference_text_height = None
+_reference_text_rect_y = None
+
+
+def get_reference_text_metrics(font=FONT_SMALL):
+    global _reference_text_height, _reference_text_rect_y
+    if _reference_text_height is None or _reference_text_rect_y is None:
+        _, reference_rect = font.render("A", WHITE)
+        _reference_text_height = reference_rect.height
+        _reference_text_rect_y = reference_rect.y
+    return _reference_text_height, _reference_text_rect_y
+
+
+def get_reference_text_height(font=FONT_SMALL):
+    height, _ = get_reference_text_metrics(font)
+    return height
+
+
 def calculate_input_text_y(field_rect, text_rect):
-    standard_text_height = 13
-    val_y = int(field_rect.top + (field_rect.height - standard_text_height) // 2)
+    ref_height, ref_rect_y = get_reference_text_metrics()
+
+    val_y = int(field_rect.top + (field_rect.height - ref_height) // 2)
+
+    y_offset_adjustment = text_rect.y - ref_rect_y
+    val_y -= y_offset_adjustment
+
     return val_y
 
 
@@ -80,13 +126,26 @@ def render_text_smooth(font, text, color):
     return surface, rect
 
 
-def draw_rounded_button(screen, rect, color, hover_color=None, is_hovered=False):
+def draw_rounded_button(
+    screen, rect, color, hover_color=None, is_hovered=False
+):
 
     button_color = hover_color if (is_hovered and hover_color) else color
-    pygame.draw.rect(screen, button_color, rect, border_radius=rect.height // 2)
+    pygame.draw.rect(
+        screen, button_color, rect, border_radius=rect.height // 2
+    )
 
 
-def draw_button_with_text(screen, rect, font, text, text_color, bg_color, hover_color=None, is_hovered=False):
+def draw_button_with_text(
+    screen,
+    rect,
+    font,
+    text,
+    text_color,
+    bg_color,
+    hover_color=None,
+    is_hovered=False,
+):
 
     draw_rounded_button(screen, rect, bg_color, hover_color, is_hovered)
     text_surf, text_rect = render_text_smooth(font, text, text_color)
@@ -98,27 +157,55 @@ def draw_button_with_text(screen, rect, font, text, text_color, bg_color, hover_
     screen.blit(text_surf, text_rect)
 
 
-def draw_dropdown_arrow(screen, center_x, center_y, size, is_open, color=WHITE):
+def draw_dropdown_arrow(
+    screen, center_x, center_y, size, is_open, color=WHITE
+):
 
     if is_open:
-        points = [(center_x - size, center_y + 2), (center_x + size, center_y + 2), (center_x, center_y - 2)]
+        points = [
+            (center_x - size, center_y + 2),
+            (center_x + size, center_y + 2),
+            (center_x, center_y - 2),
+        ]
     else:
-        points = [(center_x - size, center_y - 2), (center_x + size, center_y - 2), (center_x, center_y + 2)]
+        points = [
+            (center_x - size, center_y - 2),
+            (center_x + size, center_y - 2),
+            (center_x, center_y + 2),
+        ]
     pygame.draw.polygon(screen, color, points)
 
 
-def draw_dropdown_button(screen, rect, font, text, text_color, bg_color, hover_color, is_hovered, is_open,
-                         arrow_x, arrow_y, arrow_size=4):
+def draw_dropdown_button(
+    screen,
+    rect,
+    font,
+    text,
+    text_color,
+    bg_color,
+    hover_color,
+    is_hovered,
+    is_open,
+    arrow_x,
+    arrow_y,
+    arrow_size=DROPDOWN_ARROW_SIZE,
+):
 
     dropdown_color = hover_color if is_hovered else bg_color
     if is_open:
-        pygame.draw.rect(screen, dropdown_color, rect,
-                         border_top_left_radius=rect.height // 2,
-                         border_top_right_radius=rect.height // 2,
-                         border_bottom_left_radius=0,
-                         border_bottom_right_radius=0)
+        pygame.draw.rect(
+            screen,
+            dropdown_color,
+            rect,
+            border_top_left_radius=rect.height // 2,
+            border_top_right_radius=rect.height // 2,
+            border_bottom_left_radius=0,
+            border_bottom_right_radius=0,
+        )
     else:
-        pygame.draw.rect(screen, dropdown_color, rect, border_radius=rect.height // 2)
+        pygame.draw.rect(
+            screen, dropdown_color, rect, border_radius=rect.height // 2
+        )
 
     text_surf, text_rect = render_text_smooth(font, text, text_color)
 
@@ -131,8 +218,18 @@ def draw_dropdown_button(screen, rect, font, text, text_color, bg_color, hover_c
     draw_dropdown_arrow(screen, arrow_x, arrow_y, arrow_size, is_open)
 
 
-def draw_dropdown_option(screen, rect, font, text, text_color, bg_color, hover_color, is_hovered,
-                         is_last=False, padding=None):
+def draw_dropdown_option(
+    screen,
+    rect,
+    font,
+    text,
+    text_color,
+    bg_color,
+    hover_color,
+    is_hovered,
+    is_last=False,
+    padding=None,
+):
     if padding is None:
         padding = ELEMENT_PADDING
 
@@ -150,28 +247,34 @@ def draw_dropdown_option(screen, rect, font, text, text_color, bg_color, hover_c
     screen.blit(text_surf, (rect.x + padding, text_y))
 
 
-def draw_rounded_rect(screen, rect, color, radius=None, top_radius=None, bottom_radius=None):
+def draw_rounded_rect(
+    screen, rect, color, radius=None, top_radius=None, bottom_radius=None
+):
 
     if radius is not None:
         pygame.draw.rect(screen, color, rect, border_radius=radius)
     elif top_radius is not None or bottom_radius is not None:
         top_r = top_radius if top_radius is not None else 0
         bottom_r = bottom_radius if bottom_radius is not None else 0
-        pygame.draw.rect(screen, color, rect,
-                         border_top_left_radius=top_r,
-                         border_top_right_radius=top_r,
-                         border_bottom_left_radius=bottom_r,
-                         border_bottom_right_radius=bottom_r)
+        pygame.draw.rect(
+            screen,
+            color,
+            rect,
+            border_top_left_radius=top_r,
+            border_top_right_radius=top_r,
+            border_bottom_left_radius=bottom_r,
+            border_bottom_right_radius=bottom_r,
+        )
     else:
         pygame.draw.rect(screen, color, rect, border_radius=rect.height // 2)
 
 
 def _get_display_flags():
 
-    if sys.platform.startswith('linux'):
-        return pygame.HWSURFACE | pygame.DOUBLEBUF | pygame.RESIZABLE
+    if sys.platform.startswith("linux"):
+        return pygame.HWSURFACE | pygame.DOUBLEBUF | pygame.FULLSCREEN
     else:
-        return pygame.RESIZABLE
+        return pygame.FULLSCREEN
 
 
 def create_window(width, height):
@@ -183,50 +286,13 @@ def create_window(width, height):
     return screen, width, height
 
 
-def resize_window(screen, new_w, new_h):
-
-    new_w = max(MIN_WINDOW_WIDTH, new_w)
-    new_h = max(MIN_WINDOW_HEIGHT, new_h)
-
-    screen.fill(BLACK)
-    pygame.display.flip()
-
-    new_screen, new_w, new_h = create_window(new_w, new_h)
-
-    return new_screen, new_w, new_h
-
-
-def apply_window_resize(instance, new_w, new_h):
-
-    instance.screen, new_w, new_h = resize_window(instance.screen, new_w, new_h)
-    instance.window_width = new_w
-    instance.window_height = new_h
-    instance.last_window_size = (new_w, new_h)
-
-
 def update_window_size(instance, update_display=True):
 
     screen_size = instance.screen.get_size()
     instance.window_width, instance.window_height = screen_size
-    if update_display and hasattr(instance, 'display_width'):
+    if update_display and hasattr(instance, "display_width"):
         instance.display_width, instance.display_height = screen_size
     return screen_size
-
-
-def check_and_apply_window_resize(instance):
-
-    try:
-        current_size = instance.screen.get_size()
-    except (pygame.error, AttributeError):
-        if hasattr(instance, 'running'):
-            instance.running = False
-        elif hasattr(instance, 'game_running'):
-            instance.game_running = False
-        return False
-
-    if current_size != instance.last_window_size:
-        instance._apply_window_resize(current_size[0], current_size[1])
-    return True
 
 
 def safe_render_and_flip(instance):
@@ -255,7 +321,9 @@ def init_logical_window_size(instance, display_width, display_height):
 
 def init_render_surface(instance):
 
-    instance.render_surface = pygame.Surface((instance.logical_width, instance.logical_height))
+    instance.render_surface = pygame.Surface(
+        (instance.logical_width, instance.logical_height)
+    )
 
 
 def truncate_text_to_fit(font, text, max_width, ellipsis="..."):
@@ -291,7 +359,9 @@ def truncate_text_to_fit(font, text, max_width, ellipsis="..."):
     return best_fit + ellipsis if best_fit else ellipsis
 
 
-def calculate_scroll_bar_geometry(window_width, window_height, content_height, scroll_offset):
+def calculate_scroll_bar_geometry(
+    window_width, window_height, content_height, scroll_offset
+):
 
     available_height = window_height - BOTTOM_BAR_HEIGHT
     max_scroll = max(0, content_height - available_height)
@@ -308,31 +378,33 @@ def calculate_scroll_bar_geometry(window_width, window_height, content_height, s
     thumb_height = max(30, int(track_height * visible_ratio))
 
     scroll_ratio = scroll_offset / max_scroll if max_scroll > 0 else 0
-    thumb_y = vertical_padding + int((track_height - thumb_height) * scroll_ratio)
+    thumb_y = vertical_padding + int(
+        (track_height - thumb_height) * scroll_ratio
+    )
 
     track_rect = pygame.Rect(
         window_width - bar_width - horizontal_padding,
         vertical_padding,
         bar_width,
-        track_height
+        track_height,
     )
 
     thumb_rect = pygame.Rect(
         window_width - bar_width - horizontal_padding,
         thumb_y,
         bar_width,
-        thumb_height
+        thumb_height,
     )
 
     return {
-        'max_scroll': max_scroll,
-        'track_rect': track_rect,
-        'thumb_rect': thumb_rect,
-        'track_height': track_height,
-        'thumb_height': thumb_height,
-        'bar_width': bar_width,
-        'horizontal_padding': horizontal_padding,
-        'vertical_padding': vertical_padding
+        "max_scroll": max_scroll,
+        "track_rect": track_rect,
+        "thumb_rect": thumb_rect,
+        "track_height": track_height,
+        "thumb_height": thumb_height,
+        "bar_width": bar_width,
+        "horizontal_padding": horizontal_padding,
+        "vertical_padding": vertical_padding,
     }
 
 
@@ -341,22 +413,24 @@ def handle_scroll_bar_click(geometry, x, y, current_scroll_offset):
     if geometry is None:
         return current_scroll_offset, False, None
 
-    thumb_rect = geometry['thumb_rect']
+    thumb_rect = geometry["thumb_rect"]
 
     if thumb_rect.collidepoint(x, y):
 
         drag_info = {
-            'start_y': y,
-            'start_offset': current_scroll_offset,
-            'thumb_offset': y - thumb_rect.y
+            "start_y": y,
+            "start_offset": current_scroll_offset,
+            "thumb_offset": y - thumb_rect.y,
         }
         return current_scroll_offset, True, drag_info
     else:
 
-        relative_y = y - geometry['vertical_padding']
-        scroll_ratio = relative_y / geometry['track_height']
-        new_scroll_offset = int(scroll_ratio * geometry['max_scroll'])
-        new_scroll_offset = max(0, min(new_scroll_offset, geometry['max_scroll']))
+        relative_y = y - geometry["vertical_padding"]
+        scroll_ratio = relative_y / geometry["track_height"]
+        new_scroll_offset = int(scroll_ratio * geometry["max_scroll"])
+        new_scroll_offset = max(
+            0, min(new_scroll_offset, geometry["max_scroll"])
+        )
         return new_scroll_offset, False, None
 
 
@@ -365,10 +439,12 @@ def handle_scroll_bar_drag(geometry, y, drag_info):
     if geometry is None or drag_info is None:
         return 0
 
-    relative_y = y - geometry['vertical_padding'] - drag_info['thumb_offset']
-    scroll_ratio = relative_y / (geometry['track_height'] - geometry['thumb_height'])
-    new_scroll_offset = int(scroll_ratio * geometry['max_scroll'])
-    return max(0, min(new_scroll_offset, geometry['max_scroll']))
+    relative_y = y - geometry["vertical_padding"] - drag_info["thumb_offset"]
+    scroll_ratio = relative_y / (
+        geometry["track_height"] - geometry["thumb_height"]
+    )
+    new_scroll_offset = int(scroll_ratio * geometry["max_scroll"])
+    return max(0, min(new_scroll_offset, geometry["max_scroll"]))
 
 
 def render_scroll_bar(screen, geometry, is_hovered=False, is_dragging=False):
@@ -376,9 +452,11 @@ def render_scroll_bar(screen, geometry, is_hovered=False, is_dragging=False):
     if geometry is None:
         return
 
-    thumb_rect = geometry['thumb_rect']
+    thumb_rect = geometry["thumb_rect"]
     color = LIGHT_GRAY if (is_dragging or is_hovered) else GRAY
-    pygame.draw.rect(screen, color, thumb_rect, border_radius=thumb_rect.width // 2)
+    pygame.draw.rect(
+        screen, color, thumb_rect, border_radius=thumb_rect.width // 2
+    )
 
 
 def draw_separator(screen, x, y, width, color=GRAY):
@@ -388,7 +466,7 @@ def draw_separator(screen, x, y, width, color=GRAY):
 
 def render_category_title(font, text, color=WHITE):
 
-    original_strong = getattr(font, 'strong', False)
+    original_strong = getattr(font, "strong", False)
     font.strong = True
     surface, rect = render_text_smooth(font, text, color)
     font.strong = original_strong
@@ -403,7 +481,17 @@ def calculate_max_scroll(content_height, window_height):
 
 class Dropdown:
 
-    def __init__(self, id, x, y, width, height, options, current_value, display_names=None):
+    def __init__(
+        self,
+        id,
+        x,
+        y,
+        width,
+        height,
+        options,
+        current_value,
+        display_names=None,
+    ):
         self.id = id
         self.x = x
         self.y = y
@@ -416,31 +504,33 @@ class Dropdown:
         self.option_hover = None
 
     def get_rect(self):
-
         return pygame.Rect(self.x, self.y, self.width, self.height)
 
-    def get_option_rect(self, index, option_height=25):
-
+    def get_option_rect(self, index, option_height=DROPDOWN_OPTION_HEIGHT):
         visible_options = self.get_visible_options()
         if 0 <= index < len(visible_options):
-            return pygame.Rect(self.x, self.y + self.height + index * option_height,
-                               self.width, option_height)
+            return pygame.Rect(
+                self.x,
+                self.y + self.height + index * option_height,
+                self.width,
+                option_height,
+            )
         return None
 
     def get_visible_options(self):
-
         if isinstance(self.options, dict):
             return [opt for opt in self.options if opt != self.current_value]
         return [opt for opt in self.options if opt != self.current_value]
 
     def get_display_text(self, value):
-
         if isinstance(self.options, dict):
             return self.options.get(value, str(value))
         return self.display_names.get(value, str(value))
 
 
-def handle_dropdown_click(dropdowns, active_dropdown_id, pos, option_height=25):
+def handle_dropdown_click(
+    dropdowns, active_dropdown_id, pos, option_height=DROPDOWN_OPTION_HEIGHT
+):
 
     x, y = pos
 
@@ -470,7 +560,9 @@ def handle_dropdown_click(dropdowns, active_dropdown_id, pos, option_height=25):
     return None, None, None
 
 
-def handle_dropdown_hover(dropdowns, active_dropdown_id, pos, option_height=25):
+def handle_dropdown_hover(
+    dropdowns, active_dropdown_id, pos, option_height=DROPDOWN_OPTION_HEIGHT
+):
 
     x, y = pos
 
@@ -493,22 +585,47 @@ def handle_dropdown_hover(dropdowns, active_dropdown_id, pos, option_height=25):
                 break
 
 
-def render_dropdown_button(screen, dropdown, is_active, font=FONT_SMALL,
-                           text_color=WHITE, bg_color=GRAY, hover_color=LIGHT_GRAY,
-                           arrow_size=4):
+def render_dropdown_button(
+    screen,
+    dropdown,
+    is_active,
+    font=FONT_SMALL,
+    text_color=WHITE,
+    bg_color=GRAY,
+    hover_color=LIGHT_GRAY,
+    arrow_size=DROPDOWN_ARROW_SIZE,
+):
 
     rect = dropdown.get_rect()
     hover = dropdown.hover
     display_text = dropdown.get_display_text(dropdown.current_value)
 
-    draw_dropdown_button(screen, rect, font, display_text, text_color,
-                         bg_color, hover_color, hover, is_active,
-                         rect.right - ELEMENT_PADDING - DROPDOWN_ARROW_SIZE, rect.centery, arrow_size)
+    draw_dropdown_button(
+        screen,
+        rect,
+        font,
+        display_text,
+        text_color,
+        bg_color,
+        hover_color,
+        hover,
+        is_active,
+        rect.right - ELEMENT_PADDING - DROPDOWN_ARROW_SIZE,
+        rect.centery,
+        arrow_size,
+    )
 
 
-def render_dropdown_options(screen, dropdown, option_height=25, font=FONT_SMALL,
-                            text_color=WHITE, bg_color=GRAY, hover_color=LIGHT_GRAY,
-                            padding=None):
+def render_dropdown_options(
+    screen,
+    dropdown,
+    option_height=DROPDOWN_OPTION_HEIGHT,
+    font=FONT_SMALL,
+    text_color=WHITE,
+    bg_color=GRAY,
+    hover_color=LIGHT_GRAY,
+    padding=None,
+):
     if padding is None:
         padding = ELEMENT_PADDING
 
@@ -517,9 +634,19 @@ def render_dropdown_options(screen, dropdown, option_height=25, font=FONT_SMALL,
     for index, option_value in enumerate(visible_options):
         option_rect = dropdown.get_option_rect(index, option_height)
         if option_rect:
-            is_hovered = (dropdown.option_hover == index)
-            is_last = (index == len(visible_options) - 1)
+            is_hovered = dropdown.option_hover == index
+            is_last = index == len(visible_options) - 1
             display_text = dropdown.get_display_text(option_value)
 
-            draw_dropdown_option(screen, option_rect, font, display_text, text_color,
-                                 bg_color, hover_color, is_hovered, is_last, padding)
+            draw_dropdown_option(
+                screen,
+                option_rect,
+                font,
+                display_text,
+                text_color,
+                bg_color,
+                hover_color,
+                is_hovered,
+                is_last,
+                padding,
+            )

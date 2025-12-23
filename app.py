@@ -6,7 +6,8 @@ if __name__ == "__main__":
     import pygame
 
     parser = argparse.ArgumentParser(description="Snake Game Configuration")
-    parser.add_argument('--sessions', type=int, help='Number of sessions to run')
+    parser.add_argument('--sessions', type=int,
+                        help='Number of sessions to run')
     args = parser.parse_args()
 
     pygame.init()
@@ -15,7 +16,8 @@ if __name__ == "__main__":
     display_width = info.current_w
     display_height = info.current_h
 
-    screen, display_width, display_height = ui.create_window(display_width, display_height)
+    screen, display_width, display_height = ui.create_window(display_width,
+                                                             display_height)
 
     config = Config(None, screen, display_width, display_height, cli_args=args)
     config.run()
